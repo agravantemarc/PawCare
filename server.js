@@ -10,18 +10,32 @@ if (process.env.NODE_ENV === 'production' && !process.env.ADMIN_SETUP_TOKEN) {
 const app = express();
 
 // Middleware
-app.use(cors({
-  origin: (origin, callback) => {
-    // Allow localhost on any port for development
-    if (!origin || origin.includes('localhost') || origin.includes('127.0.0.1')) {
-      callback(null, true);
-    } else if (process.env.CORS_ORIGIN && origin === process.env.CORS_ORIGIN) {
-      callback(null, true);
-    } else {
-      callback(new Error('Not allowed by CORS'));
-    }
-  },
-  credentials: true
+// CORS: the frontend is served from this same server, so same-origin requests
+// are always allowed. Other origins need to match CORS_ORIGIN (comma-separated).
+const allowedOrigins = (process.env.CORS_ORIGIN || '')
+  .split(',')
+  .map(o => o.trim().replace(/\/$/, ''))
+  .filter(Boolean);
+
+app.use(cors((req, callback) => {
+  const origin = req.header('Origin');
+  let allowed = false;
+  if (!origin) {
+    allowed = true;
+  } else {
+    let originHost = '';
+    try { originHost = new URL(origin).host; } catch { originHost = ''; }
+    const requestHost = req.header('X-Forwarded-Host') || req.header('Host');
+    allowed =
+      originHost === requestHost ||
+      origin.includes('localhost') ||
+      origin.includes('127.0.0.1') ||
+      allowedOrigins.includes(origin);
+  }
+  if (allowed) return callback(null, { origin: true, credentials: true });
+  const err = new Error('Not allowed by CORS');
+  err.status = 403;
+  callback(err);
 }));
 app.use(express.json());
 
